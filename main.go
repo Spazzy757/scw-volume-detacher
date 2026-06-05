@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"os/user"
 	"regexp"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -42,7 +44,7 @@ func main() {
 	flag.Parse()
 
 	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
-		&clientcmd.ClientConfigLoadingRules{ExplicitPath: *kubeconfig},
+		&clientcmd.ClientConfigLoadingRules{ExplicitPath: expandHome(*kubeconfig)},
 		&clientcmd.ConfigOverrides{CurrentContext: *kubeContext},
 	).ClientConfig()
 	if err != nil {
@@ -181,6 +183,17 @@ func handleEvent(ctx context.Context, client kubernetes.Interface, e *corev1.Eve
 	if count > 1 {
 		fmt.Printf("  WARNING: pod %s has triggered %d Multi-Attach errors — check for recurring issues\n", podKey, count)
 	}
+}
+
+func expandHome(path string) string {
+	if !strings.HasPrefix(path, "~/") {
+		return path
+	}
+	u, err := user.Current()
+	if err != nil {
+		return path
+	}
+	return u.HomeDir + path[1:]
 }
 
 func findVolumeAttachment(ctx context.Context, client kubernetes.Interface, pvName string) (*storagev1.VolumeAttachment, error) {
