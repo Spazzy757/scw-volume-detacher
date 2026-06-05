@@ -162,6 +162,16 @@ func handleEvent(ctx context.Context, client kubernetes.Interface, e *corev1.Eve
 
 	fmt.Printf("[%s] Multi-Attach error on pod %s for volume %q\n", ts, podKey, pvName)
 
+	pending, err := isPodPendingWithCurrentError(ctx, client, e.InvolvedObject.Namespace, e.InvolvedObject.Name, e.LastTimestamp)
+	if err != nil {
+		fmt.Printf("  error checking pod %s status: %v — skipping\n", podKey, err)
+		return
+	}
+	if !pending {
+		fmt.Printf("  pod %s is not Pending or error predates pod — skipping\n", podKey)
+		return
+	}
+
 	va, err := findVolumeAttachment(ctx, client, pvName)
 	if err != nil {
 		fmt.Printf("  error finding VolumeAttachment for %q: %v\n", pvName, err)
@@ -194,6 +204,24 @@ func expandHome(path string) string {
 		return path
 	}
 	return u.HomeDir + path[1:]
+}
+
+// isPodPendingWithCurrentError returns true only if the pod is Pending AND the
+// event's LastTimestamp is after the pod's creation time, meaning the Multi-Attach
+// error is actually linked to this pod's current scheduling attempt and not a
+// leftover event from a previous lifecycle.
+func isPodPendingWithCurrentError(ctx context.Context, client kubernetes.Interface, namespace, name string, eventTime metav1.Time) (bool, error) {
+	pod, err := client.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return false, err
+	}
+	if pod.Status.Phase != corev1.PodPending {
+		return false, nil
+	}
+	if eventTime.IsZero() {
+		return false, nil
+	}
+	return eventTime.After(pod.CreationTimestamp.Time), nil
 }
 
 func findVolumeAttachment(ctx context.Context, client kubernetes.Interface, pvName string) (*storagev1.VolumeAttachment, error) {
