@@ -49,6 +49,27 @@ service account credentials automatically:
 ./scw-volume-detacher
 ```
 
+## Safety checks
+
+Before deleting a `VolumeAttachment` the tool verifies two conditions to avoid
+acting on stale data:
+
+1. **Pod is Pending** — if the pod is already Running the volume attached
+   successfully and no action is needed. If it has Succeeded, Failed, or no
+   longer exists the error is historic and is ignored.
+
+2. **Error is linked to the current pod lifecycle** — the event's
+   `LastTimestamp` must be _after_ the pod's `CreationTimestamp`. This prevents
+   a freshly-scheduled pod (that is simply finding a node) from having its
+   `VolumeAttachment` deleted because of a Multi-Attach error left over from a
+   previous pod incarnation.
+
+If either check fails the tool logs the reason and skips the detach:
+
+```
+  pod production/api-7d9f8b-xkj2p is not Pending or error predates pod — skipping
+```
+
 ## Example output
 
 ```
